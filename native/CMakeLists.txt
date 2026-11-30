@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.25)
-project(WifiOwn VERSION 3.1.0 LANGUAGES CXX RC)
+project(WifiOwn VERSION 3.2.0 LANGUAGES CXX RC)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(ICON_FILE "${CMAKE_CURRENT_BINARY_DIR}/WifiOwn.ico")
 add_custom_command(OUTPUT "${ICON_FILE}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/icon.py" "${ICON_FILE}"
-    DEPENDS icon.py)
+    DEPENDS icon.py ../brand/logo.py)
 add_custom_target(wifiown_icon DEPENDS "${ICON_FILE}")
 configure_file(resources.rc.in resources.rc @ONLY)
 

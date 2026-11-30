@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 32 32" role="img" aria-label="WifiOwn">
+  <rect x="1" y="1" width="30" height="30" rx="7" fill="#0f1828"/>
+  <path d="M10 9a13 13 0 0 1 13 13" fill="none" stroke="#e0f3fe" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M10 14.8a7.2 7.2 0 0 1 7.2 7.2" fill="none" stroke="#6befdf" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="10" cy="22" r="2.1" fill="#63fab7"/>
+</svg>

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=WifiOwn
+Comment=Share an internet connection over Wi-Fi
+Comment[ru]=Раздать интернет по Wi-Fi
+Exec=wifiown
+Icon=wifiown
+Terminal=false
+Categories=Network;

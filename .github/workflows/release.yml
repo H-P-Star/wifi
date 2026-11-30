@@ -1,0 +1,148 @@
+name: WifiOwn release packages
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows.yml
+
+  deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          python3 -m py_compile linux/wifiown.py
+          bash packaging/deb.sh
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WifiOwn-debian
+          path: dist/*.deb
+          if-no-files-found: error
+
+  rpm:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - variant: fedora
+            image: fedora:latest
+            setup: dnf -y install rpm-build tar gzip
+          - variant: opensuse
+            image: opensuse/tumbleweed:latest
+            setup: zypper --non-interactive install rpm-build tar gzip
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and inspect RPM
+        env:
+          IMAGE: ${{ matrix.image }}
+          SETUP: ${{ matrix.setup }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          mkdir -p dist
+          git archive HEAD | docker run --rm -i -v "$PWD/dist:/output" "$IMAGE" bash -e -c '
+            '"$SETUP"' </dev/null
+            mkdir /src
+            tar -xf - -C /src
+            cd /src
+            bash packaging/rpm.sh "$1" /output
+            rpm -qlp /output/*.rpm
+            rpm -qpR /output/*.rpm
+          ' bash "$VARIANT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WifiOwn-${{ matrix.variant }}
+          path: dist/*.rpm
+          if-no-files-found: error
+
+  arch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build Arch package
+        run: |
+          mkdir -p dist
+          git archive HEAD | docker run --rm -i -v "$PWD/dist:/output" archlinux:base-devel bash -e -c '
+            useradd -m builder
+            tar -xf - -C /home/builder
+            chown -R builder:builder /home/builder
+            cd /home/builder
+            runuser -u builder -- makepkg --nodeps --noconfirm
+            pacman -Qlp ./*.pkg.tar.zst
+            cp -- ./*.pkg.tar.zst /output/
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WifiOwn-arch
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  nixos:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/install-nix-action@v31
+        with:
+          nix_path: nixpkgs=channel:nixos-unstable
+      - name: Build Nix package and validate module
+        run: |
+          nix-build --no-out-link
+          nix-instantiate --eval --strict -E '
+            let system = import <nixpkgs/nixos> {
+              configuration = { imports = [ ./nixos.nix ]; programs.wifiown = { enable = true; hotspotInterface = "wlan1"; }; system.stateVersion = "26.05"; };
+            };
+            in assert system.config.networking.networkmanager.enable; system.config.networking.firewall.interfaces.wlan1.allowedUDPPorts'
+          mkdir -p dist
+          git archive --prefix=WifiOwn/ -o "dist/WifiOwn-$(cat VERSION)-nixos.tar.gz" HEAD             VERSION default.nix nixos.nix linux brand packaging
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WifiOwn-nixos
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WifiOwn-macos
+          path: dist/*.pkg
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: [windows, deb, rpm, arch, nixos, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: WifiOwn-*
+          path: dist
+          merge-multiple: true
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          test "$RELEASE_TAG" = "v$(cat VERSION)"
+          git archive --prefix=WifiOwn/ -o "dist/WifiOwn-${RELEASE_TAG#v}-source.tar.gz" HEAD
+          rm -f dist/WifiOwn-Setup-x64.sha256
+          (cd dist && sha256sum -- * > ../SHA256SUMS.txt)
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            test "$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')" = true
+            gh release upload "$RELEASE_TAG" dist/* SHA256SUMS.txt --clobber
+          else
+            gh release create "$RELEASE_TAG" dist/* SHA256SUMS.txt --verify-tag --draft --generate-notes
+          fi

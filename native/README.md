@@ -1,4 +1,4 @@
-# WifiOwn 3.1 для Windows
+# WifiOwn 3.2 для Windows
 
 Нативное приложение C++ для Windows 11 x64. Использует Win32 для окна и трея,
 WinRT для Mobile Hotspot, а также WLAN API и Internet Connection Sharing для

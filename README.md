@@ -1,4 +1,10 @@
-# Раздача Wi-Fi из Ubuntu / VirtualBox
+# WifiOwn
+
+<img src="brand/wifiown.svg" alt="Знак WifiOwn" width="72" height="72">
+
+[Установка на Windows, Linux и macOS и выпуск релиза](RELEASE.md).
+
+## Раздача Wi-Fi из Ubuntu / VirtualBox
 
 Для Windows доступен [WifiOwn 3 на C++ с установщиком](native/README.md).
 Инструкции по предыдущей портативной версии находятся в [windows/README.md](windows/README.md).
