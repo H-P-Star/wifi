@@ -44,7 +44,7 @@ jobs:
           if ($uninstall.ExitCode -or (Test-Path $app) -or (Test-Path $startMenu)) { throw 'Uninstall failed' }
           $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  WifiOwn-Setup-x64.exe" | Set-Content -Encoding ascii dist/WifiOwn-Setup-x64.sha256
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: WifiOwn-Setup-x64
           path: |

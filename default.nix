@@ -17,7 +17,7 @@ pkgs.stdenvNoCC.mkDerivation {
   dontWrapGApps = true;
   installPhase = ''
     runHook preInstall
-    bash packaging/install-linux.sh "" "$out"
+    bash packaging/install-linux.sh "$out" /
     rm "$out/bin/wifiown"
     install -Dm644 linux/wifiown.py "$out/libexec/wifiown.py"
     runHook postInstall

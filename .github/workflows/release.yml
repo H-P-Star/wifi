@@ -21,7 +21,7 @@ jobs:
           bash packaging/deb.sh
           dpkg-deb --info dist/*.deb
           dpkg-deb --contents dist/*.deb
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: WifiOwn-debian
           path: dist/*.deb
@@ -56,7 +56,7 @@ jobs:
             rpm -qlp /output/*.rpm
             rpm -qpR /output/*.rpm
           ' bash "$VARIANT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: WifiOwn-${{ matrix.variant }}
           path: dist/*.rpm
@@ -78,7 +78,7 @@ jobs:
             pacman -Qlp ./*.pkg.tar.zst
             cp -- ./*.pkg.tar.zst /output/
           '
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: WifiOwn-arch
           path: dist/*.pkg.tar.zst
@@ -91,17 +91,21 @@ jobs:
       - uses: cachix/install-nix-action@v31
         with:
           nix_path: nixpkgs=channel:nixos-unstable
-      - name: Build Nix package and validate module
+      - name: Build Nix package
+        run: nix-build --show-trace --no-out-link
+      - name: Validate NixOS module
         run: |
-          nix-build --no-out-link
-          nix-instantiate --eval --strict -E '
+          nix-instantiate --eval --strict --show-trace -E '
             let system = import <nixpkgs/nixos> {
               configuration = { imports = [ ./nixos.nix ]; programs.wifiown = { enable = true; hotspotInterface = "wlan1"; }; system.stateVersion = "26.05"; };
             };
             in assert system.config.networking.networkmanager.enable; system.config.networking.firewall.interfaces.wlan1.allowedUDPPorts'
+      - name: Pack NixOS module
+        run: |
           mkdir -p dist
-          git archive --prefix=WifiOwn/ -o "dist/WifiOwn-$(cat VERSION)-nixos.tar.gz" HEAD             VERSION default.nix nixos.nix linux brand packaging
-      - uses: actions/upload-artifact@v4
+          git archive --prefix=WifiOwn/ -o "dist/WifiOwn-$(cat VERSION)-nixos.tar.gz" HEAD \
+            VERSION default.nix nixos.nix linux brand packaging
+      - uses: actions/upload-artifact@v7
         with:
           name: WifiOwn-nixos
           path: dist/*.tar.gz
@@ -111,8 +115,9 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
-      - run: bash macos/build.sh
-      - uses: actions/upload-artifact@v4
+      - name: Build macOS installer
+        run: bash macos/build.sh
+      - uses: actions/upload-artifact@v7
         with:
           name: WifiOwn-macos
           path: dist/*.pkg
@@ -126,7 +131,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: WifiOwn-*
           path: dist
