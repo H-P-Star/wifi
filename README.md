@@ -1,7 +1,7 @@
 # Раздача Wi-Fi из Ubuntu / VirtualBox
 
-Собственная программа для Windows находится в [windows/README.md](windows/README.md).
-Она работает с Windows-драйвером адаптера напрямую и содержит два механизма раздачи.
+Для Windows доступен [WifiOwn 3 на C++ с установщиком](native/README.md).
+Инструкции по предыдущей портативной версии находятся в [windows/README.md](windows/README.md).
 
 Для переданного USB-адаптера `wlx7cdd907ce7ba` с драйвером rt2800usb.
 Поддержка AP подтверждена в `wifi-diagnostics.txt`. Интернет приходит через

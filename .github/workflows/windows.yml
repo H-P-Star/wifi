@@ -9,28 +9,46 @@ permissions:
   contents: read
 
 jobs:
-  windows-tests:
+  installer:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v6
-      - name: Check Windows PowerShell and native interop
-        shell: powershell
-        run: .\windows\Test.ps1
-
-  package:
-    needs: windows-tests
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-      - name: Test launcher and build Windows archive
+      - name: Build native x64 application
+        shell: pwsh
         run: |
-          python3 -m unittest -v test_launcher.py
-          python3 build_windows.py
-          sha256sum -c WifiOwn-Windows.sha256
+          cmake -S native -B build/wifiown -G 'Visual Studio 17 2022' -A x64 -DCMAKE_SYSTEM_VERSION=10.0.26100.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build/wifiown --config Release
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path -LiteralPath $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          & $iscc "/DBuildDir=$pwd\build\wifiown" "/DOutputDir=$pwd\dist" native/WifiOwn.iss
+      - name: Verify installation, Start Menu and uninstall
+        shell: pwsh
+        run: |
+          $installer = (Resolve-Path dist/WifiOwn-Setup-x64.exe).Path
+          $appDir = Join-Path $env:RUNNER_TEMP 'WifiOwn Smoke Test'
+          $install = Start-Process $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$appDir`"") -Wait -PassThru
+          if ($install.ExitCode) { throw "Installer exited with $($install.ExitCode)" }
+          $app = Join-Path $appDir 'WifiOwn.exe'
+          $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'WifiOwn.lnk'
+          if (!(Test-Path $app) -or !(Test-Path $startMenu)) { throw 'Missing application or Start Menu shortcut' }
+          $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($startMenu)
+          if ($shortcut.TargetPath -ne $app) { throw 'Start Menu shortcut targets the wrong executable' }
+          if (Get-ChildItem $appDir -Recurse -Filter '*.ps1') { throw 'Unexpected PowerShell files in installation' }
+          $uninstall = Start-Process (Join-Path $appDir 'unins000.exe') -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($uninstall.ExitCode -or (Test-Path $app) -or (Test-Path $startMenu)) { throw 'Uninstall failed' }
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  WifiOwn-Setup-x64.exe" | Set-Content -Encoding ascii dist/WifiOwn-Setup-x64.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: WifiOwn-Windows
+          name: WifiOwn-Setup-x64
           path: |
-            WifiOwn-Windows.zip
-            WifiOwn-Windows.sha256
+            dist/WifiOwn-Setup-x64.exe
+            dist/WifiOwn-Setup-x64.sha256
           if-no-files-found: error

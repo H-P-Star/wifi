@@ -4,3 +4,5 @@ __pycache__/
 /windows/WifiOwn.exe
 /*.txt
 /*.png
+/build/
+/dist/
