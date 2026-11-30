@@ -19,7 +19,6 @@
 #include <type_traits>
 
 using namespace winrt;
-using namespace Windows::Foundation;
 using namespace Windows::Networking::Connectivity;
 using namespace Windows::Networking::NetworkOperators;
 
@@ -63,7 +62,7 @@ ConnectionProfile findProfile(const std::wstring& id) {
 
 template<class Async>
 auto waitFor(const Async& operation) {
-    if (operation.wait_for(std::chrono::seconds(45)) == AsyncStatus::Started) {
+    if (operation.wait_for(std::chrono::seconds(45)) == winrt::Windows::Foundation::AsyncStatus::Started) {
         operation.Cancel();
         throw hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT), L"Windows не завершила операцию за 45 секунд.");
     }
@@ -71,7 +70,7 @@ auto waitFor(const Async& operation) {
 }
 
 bool hasAuthenticationKind() {
-    return Metadata::ApiInformation::IsPropertyPresent(
+    return winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
         L"Windows.Networking.NetworkOperators.NetworkOperatorTetheringAccessPointConfiguration",
         L"AuthenticationKind");
 }
@@ -141,7 +140,7 @@ std::vector<Sharing> connections() {
     auto manager = create_instance<INetSharingManager>(__uuidof(NetSharingManager));
     com_ptr<INetSharingEveryConnectionCollection> collection;
     check_hresult(manager->get_EnumEveryConnection(collection.put()));
-    com_ptr<IUnknown> unknown;
+    com_ptr<::IUnknown> unknown;
     check_hresult(collection->get__NewEnum(unknown.put()));
     auto list = unknown.as<IEnumVARIANT>();
     std::vector<Sharing> result;
@@ -150,7 +149,7 @@ std::vector<Sharing> connections() {
         auto next = list->Next(1, &item.value, nullptr);
         check_hresult(next);
         if (next == S_FALSE) break;
-        IUnknown* object = item.value.vt == VT_UNKNOWN ? item.value.punkVal :
+        ::IUnknown* object = item.value.vt == VT_UNKNOWN ? item.value.punkVal :
                            item.value.vt == VT_DISPATCH ? item.value.pdispVal : nullptr;
         if (!object) throw_hresult(E_UNEXPECTED);
         com_ptr<INetConnection> connection;
