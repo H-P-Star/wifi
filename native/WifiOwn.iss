@@ -9,7 +9,7 @@
 [Setup]
 AppId=WifiOwn.Desktop
 AppName=WifiOwn
-AppVersion=3.0.0
+AppVersion=3.1.0
 DefaultDirName={localappdata}\Programs\WifiOwn Desktop
 DefaultGroupName=WifiOwn
 DisableProgramGroupPage=yes
