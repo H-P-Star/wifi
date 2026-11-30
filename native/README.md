@@ -35,11 +35,12 @@ Hosted Network. Windows выбирает адаптер точки автома�
 установщик и файл SHA-256. Сценарий собирает нативный EXE, запускает тихую установку
 на runner и проверяет ярлык, установленный файл и удаление.
 
-Для ручной сборки на Windows понадобятся CMake 3.25+, Python 3, Visual Studio
-2022 с MSVC и Windows SDK 10.0.26100.0, а также Inno Setup 6.3 или новее.
+Для ручной сборки на Windows понадобятся CMake 3.25+, Ninja, Python 3,
+Visual Studio с MSVC x64 и Windows SDK 10.0.26100.0 или новее, а также
+Inno Setup 6.3 или новее. Скрипт находит установленную Visual Studio через
+`vswhere` и настраивает среду компиляции x64.
 
 ```powershell
-cmake -S native -B build/wifiown -G 'Visual Studio 17 2022' -A x64 -DCMAKE_SYSTEM_VERSION=10.0.26100.0
-cmake --build build/wifiown --config Release
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DBuildDir=$pwd\build\wifiown" "/DOutputDir=$pwd\dist" native/WifiOwn.iss
+./native/build.ps1
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DBuildDir=$pwd\build\wifiown-ninja" "/DOutputDir=$pwd\dist" native/WifiOwn.iss
 ```

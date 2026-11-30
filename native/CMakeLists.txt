@@ -11,6 +11,14 @@ configure_file(resources.rc.in resources.rc @ONLY)
 
 add_executable(WifiOwn WIN32 app.cpp hotspot.cpp store.cpp "${CMAKE_CURRENT_BINARY_DIR}/resources.rc")
 add_dependencies(WifiOwn wifiown_icon)
+
+# A Ninja build uses the SDK from the MSVC developer environment.
+if(CMAKE_GENERATOR MATCHES "^Ninja" AND DEFINED ENV{WindowsSdkDir} AND DEFINED ENV{WindowsSDKVersion})
+    cmake_path(CONVERT "$ENV{WindowsSdkDir}/Include/$ENV{WindowsSDKVersion}/cppwinrt"
+        TO_CMAKE_PATH_LIST CPPWINRT_DIR NORMALIZE)
+    target_include_directories(WifiOwn SYSTEM PRIVATE "${CPPWINRT_DIR}")
+endif()
+
 target_compile_features(WifiOwn PRIVATE cxx_std_20)
 target_compile_definitions(WifiOwn PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 target_compile_options(WifiOwn PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<COMPILE_LANGUAGE:CXX>:/W4>)
