@@ -1,0 +1,22 @@
+[Unit]
+Description=Wi-Fi access point with DHCP and Internet sharing
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/wifi-share-runtime start
+ExecStopPost=/usr/local/libexec/wifi-share-runtime cleanup
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=60
+TimeoutStopSec=20
+RuntimeDirectory=wifi-share
+RuntimeDirectoryMode=0755
+UMask=0077
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

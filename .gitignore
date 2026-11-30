@@ -1,0 +1,6 @@
+__pycache__/
+/WifiOwn-*.zip
+/WifiOwn-*.sha256
+/windows/WifiOwn.exe
+/*.txt
+/*.png

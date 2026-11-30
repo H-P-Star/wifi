@@ -1,0 +1,36 @@
+name: Build WifiOwn for Windows
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-tests:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check Windows PowerShell and native interop
+        shell: powershell
+        run: .\windows\Test.ps1
+
+  package:
+    needs: windows-tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test launcher and build Windows archive
+        run: |
+          python3 -m unittest -v test_launcher.py
+          python3 build_windows.py
+          sha256sum -c WifiOwn-Windows.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WifiOwn-Windows
+          path: |
+            WifiOwn-Windows.zip
+            WifiOwn-Windows.sha256
+          if-no-files-found: error

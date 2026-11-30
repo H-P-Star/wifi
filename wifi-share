@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+(( EUID == 0 )) || { echo "Запусти: sudo wifi-share ${1:-status}" >&2; exit 1; }
+case ${1:-status} in
+  start) systemctl enable --now wifi-share.service ;;
+  stop) systemctl disable --now wifi-share.service ;;
+  restart) systemctl restart wifi-share.service ;;
+  info)
+    source /etc/wifi-share/settings
+    printf 'Сеть: %s\nПароль: %s\nДиапазон: 2,4 ГГц\nАдрес точки доступа: %s\n' "$SSID" "$PASSWORD" "$AP_GATEWAY"
+    ;;
+  status)
+    report=/root/wifi/wifi-share-status.txt
+    {
+      systemctl --no-pager --full status wifi-share.service || true
+      echo '=== Radio ==='
+      iw dev
+      echo '=== Addresses ==='
+      ip -br addr
+      echo '=== Routes ==='
+      ip -4 route
+      echo '=== Clients ==='
+      cat /var/lib/wifi-share/leases 2>/dev/null || true
+      echo '=== Recent logs ==='
+      journalctl -u wifi-share.service -n 70 --no-pager
+    } | tee "$report"
+    echo "Диагностика: $report"
+    ;;
+  *) echo 'Команды: sudo wifi-share {start|stop|restart|info|status}' >&2; exit 2 ;;
+esac

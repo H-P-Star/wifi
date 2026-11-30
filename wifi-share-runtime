@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+export LC_ALL=C
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+source /etc/wifi-share/settings
+COMPAT_MODE=${COMPAT_MODE:-0}
+HOSTAPD_DEBUG=${HOSTAPD_DEBUG:-0}
+[[ $COMPAT_MODE =~ ^[01]$ && $HOSTAPD_DEBUG =~ ^[01]$ ]] || { echo 'Invalid radio options' >&2; exit 1; }
+STATE=/run/wifi-share
+ipt() { iptables -w 5 "$@"; }
+
+cleanup() {
+  set +e
+  if [[ -f $STATE/runtime ]]; then
+    source "$STATE/runtime"
+    # Remove only this service's jumps and private chains.
+    for direction in '-i' '-o'; do
+      while ipt -C FORWARD "$direction" "$IFACE" -j WFVM_FORWARD 2>/dev/null; do
+        ipt -D FORWARD "$direction" "$IFACE" -j WFVM_FORWARD || break
+      done
+    done
+    while ipt -C INPUT -i "$IFACE" -j WFVM_INPUT 2>/dev/null; do
+      ipt -D INPUT -i "$IFACE" -j WFVM_INPUT || break
+    done
+    while ipt -t nat -C POSTROUTING -s "$AP_NETWORK" -o "$UPLINK" -j WFVM_NAT 2>/dev/null; do
+      ipt -t nat -D POSTROUTING -s "$AP_NETWORK" -o "$UPLINK" -j WFVM_NAT || break
+    done
+    for chain in WFVM_FORWARD WFVM_INPUT; do
+      ipt -F "$chain" 2>/dev/null
+      ipt -X "$chain" 2>/dev/null
+    done
+    ipt -t nat -F WFVM_NAT 2>/dev/null
+    ipt -t nat -X WFVM_NAT 2>/dev/null
+    ip addr del "$AP_CIDR" dev "$IFACE" 2>/dev/null
+    if [[ ${FORWARD_BEFORE:-1} == 0 ]]; then sysctl -q -w net.ipv4.ip_forward=0; fi
+    if [[ ${NM_MANAGED:-no} == yes ]]; then nmcli device set "$IFACE" managed yes; fi
+    if [[ ${WAS_UP:-yes} == no ]]; then ip link set "$IFACE" down; fi
+    rm -f "$STATE/runtime"
+  fi
+  return 0
+}
+
+case ${1:-} in
+  cleanup) cleanup; exit 0 ;;
+  start) ;;
+  *) echo 'Expected start or cleanup' >&2; exit 2 ;;
+esac
+
+dns_pid= hostapd_pid=
+shutdown() {
+  local rc=$?
+  trap - EXIT TERM INT
+  [[ -z $hostapd_pid ]] || kill "$hostapd_pid" 2>/dev/null || true
+  [[ -z $dns_pid ]] || kill "$dns_pid" 2>/dev/null || true
+  wait 2>/dev/null || true
+  cleanup
+  exit "$rc"
+}
+trap shutdown EXIT
+trap 'exit 0' TERM INT
+
+# Wait for USB attachment and the default route during boot.
+IFACE= UPLINK=
+for ((attempt=0; attempt<45; attempt++)); do
+  for path in /sys/class/net/*; do
+    if [[ -e $path/phy80211 && $(cat "$path/address") == "$WIFI_MAC" ]]; then
+      IFACE=${path##*/}
+      break
+    fi
+  done
+  UPLINK=$(ip -4 route show default | awk 'NR==1 {for(i=1;i<=NF;i++) if($i=="dev") {print $(i+1);exit}}')
+  if [[ -n $IFACE && -n $UPLINK && $UPLINK != "$IFACE" ]]; then break; fi
+  sleep 1
+done
+[[ -n $IFACE && -n $UPLINK && $UPLINK != "$IFACE" ]] || { echo 'USB Wi-Fi adapter or uplink missing' >&2; exit 1; }
+
+mkdir -p "$STATE"
+chmod 755 "$STATE"
+FORWARD_BEFORE=$(sysctl -n net.ipv4.ip_forward)
+NM_MANAGED=no
+WAS_UP=no
+flags=$(cat "/sys/class/net/$IFACE/flags")
+(( (flags & 1) == 0 )) || WAS_UP=yes
+if command -v nmcli >/dev/null && systemctl is-active --quiet NetworkManager; then
+  NM_MANAGED=$(nmcli -g GENERAL.NM-MANAGED device show "$IFACE")
+fi
+# Save before making changes so ExecStopPost can undo partial startup too.
+declare -p IFACE UPLINK FORWARD_BEFORE NM_MANAGED WAS_UP > "$STATE/runtime"
+[[ $NM_MANAGED != yes ]] || nmcli device set "$IFACE" managed no
+
+while IFS= read -r address; do
+  [[ -z $address || $address == "$AP_CIDR" ]] || { echo "Wi-Fi adapter already has address $address" >&2; exit 1; }
+done < <(ip -4 -o addr show dev "$IFACE" | awk '{print $4}')
+
+# Forwarding first: Linux resets some IPv4 settings when this value changes.
+sysctl -q -w net.ipv4.ip_forward=1
+ip link set "$IFACE" up
+ip addr replace "$AP_CIDR" dev "$IFACE"
+
+ipt -N WFVM_FORWARD
+ipt -N WFVM_INPUT
+ipt -t nat -N WFVM_NAT
+ipt -A WFVM_FORWARD -i "$IFACE" -o "$UPLINK" -s "$AP_NETWORK" -m conntrack --ctstate NEW,ESTABLISHED,RELATED -j ACCEPT
+ipt -A WFVM_FORWARD -i "$UPLINK" -o "$IFACE" -d "$AP_NETWORK" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+ipt -A WFVM_FORWARD -j DROP
+ipt -A WFVM_INPUT -p udp --dport 67 -j ACCEPT
+ipt -A WFVM_INPUT -s "$AP_NETWORK" -d "$AP_GATEWAY" -p udp --dport 53 -j ACCEPT
+ipt -A WFVM_INPUT -s "$AP_NETWORK" -d "$AP_GATEWAY" -p tcp --dport 53 -j ACCEPT
+ipt -A WFVM_INPUT -s "$AP_NETWORK" -d "$AP_GATEWAY" -p icmp -j ACCEPT
+ipt -A WFVM_INPUT -j DROP
+ipt -t nat -A WFVM_NAT -j MASQUERADE
+ipt -I FORWARD 1 -i "$IFACE" -j WFVM_FORWARD
+ipt -I FORWARD 1 -o "$IFACE" -j WFVM_FORWARD
+ipt -I INPUT 1 -i "$IFACE" -j WFVM_INPUT
+ipt -t nat -I POSTROUTING 1 -s "$AP_NETWORK" -o "$UPLINK" -j WFVM_NAT
+
+PSK=$(printf '%s\n%s\n' "$SSID" "$PASSWORD" | python3 -c '
+import hashlib,sys
+ssid,password=sys.stdin.read().splitlines()
+print(hashlib.pbkdf2_hmac("sha1",password.encode(),ssid.encode(),4096,32).hex())')
+cat > "$STATE/hostapd.conf" <<CONF
+interface=$IFACE
+driver=nl80211
+ctrl_interface=$STATE/hostapd
+ssid=$SSID
+hw_mode=g
+channel=$CHANNEL
+ieee80211n=$((1 - COMPAT_MODE))
+wmm_enabled=$((1 - COMPAT_MODE))
+logger_stdout=-1
+logger_stdout_level=$((2 - HOSTAPD_DEBUG))
+auth_algs=1
+wpa=2
+wpa_key_mgmt=WPA-PSK
+rsn_pairwise=CCMP
+wpa_psk=$PSK
+ap_isolate=1
+CONF
+cat > "$STATE/dnsmasq.conf" <<CONF
+interface=$IFACE
+user=nobody
+group=nogroup
+except-interface=lo
+listen-address=$AP_GATEWAY
+bind-interfaces
+dhcp-range=$DHCP_START,$DHCP_END,255.255.255.0,12h
+dhcp-option=option:router,$AP_GATEWAY
+dhcp-option=option:dns-server,$AP_GATEWAY
+dhcp-authoritative
+dhcp-leasefile=/var/lib/wifi-share/leases
+pid-file=$STATE/dnsmasq.pid
+no-hosts
+domain-needed
+bogus-priv
+log-dhcp
+CONF
+# dnsmasq follows /etc/resolv.conf, including Ubuntu's local resolved stub.
+dnsmasq --test --conf-file="$STATE/dnsmasq.conf"
+dnsmasq --keep-in-foreground --conf-file="$STATE/dnsmasq.conf" &
+dns_pid=$!
+hostapd_args=()
+[[ $HOSTAPD_DEBUG != 1 ]] || hostapd_args=(-d)
+hostapd "${hostapd_args[@]}" "$STATE/hostapd.conf" &
+hostapd_pid=$!
+# Loss of either process stops both; systemd then restarts the service.
+rc=0
+wait -n "$dns_pid" "$hostapd_pid" || rc=$?
+echo "Wi-Fi service process exited ($rc)" >&2
+exit 1
